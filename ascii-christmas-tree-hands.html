@@ -22,7 +22,13 @@
     height: 100%;
   }
   #cam-video {
-    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0.001;
+    pointer-events: none;
   }
   #start-overlay {
     position: fixed;
@@ -116,7 +122,7 @@
 </head>
 <body>
 <canvas id="stage"></canvas>
-<video id="cam-video" playsinline muted autoplay></video>
+<video id="cam-video" playsinline webkit-playsinline muted autoplay></video>
 
 <div id="start-overlay">
   <div class="gesture-card">
@@ -1093,7 +1099,7 @@
 
   async function pumpCameraToMediaPipe() {
     if (!started || !camReady || !handsDetector) return;
-    if (videoEl.readyState >= 2 && !isProcessingHand) {
+    if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !isProcessingHand) {
       isProcessingHand = true;
       try {
         await handsDetector.send({ image: videoEl });
@@ -2115,13 +2121,21 @@
     if (started) return;
     errEl.textContent = '';
     startBtn.disabled = true;
-    initAudio();
+    try { initAudio(); } catch (_) {}
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false
-      });
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Browser blocked camera API (open in Chrome/Safari over HTTPS).');
+      }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+      } catch (_) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       videoEl.srcObject = stream;
       await videoEl.play();
       camReady = true;
@@ -2133,8 +2147,8 @@
         handsDetector.setOptions({
           maxNumHands: 2,
           modelComplexity: 1,
-          minDetectionConfidence: 0.65,
-          minTrackingConfidence: 0.55
+          minDetectionConfidence: 0.60,
+          minTrackingConfidence: 0.50
         });
         handsDetector.onResults(onHandsResults);
       }
@@ -2144,7 +2158,7 @@
       pumpCameraToMediaPipe();
     } catch (err) {
       startBtn.disabled = false;
-      errEl.textContent = 'Camera access is required for hand tracking (or press Space after starting).';
+      errEl.textContent = err && err.message ? err.message : 'Camera access failed.';
     }
   }
 
